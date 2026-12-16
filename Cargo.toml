@@ -1,0 +1,44 @@
+[package]
+name = "waddle2"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Waddle 2: a tempo-synced volume shaper."
+repository = "https://github.com/mxncmrchnd/waddle-2"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+# Formats: CLAP, VST3 and AU. No standalone.
+# truce-au compiles to nothing outside macOS, so keeping `au` in the
+# default features is harmless on Windows and Linux.
+[features]
+default = ["clap", "vst3", "au"]
+clap = ["dep:truce-clap"]
+vst3 = ["dep:truce-vst3"]
+au = ["dep:truce-au"]
+shell = ["truce/shell"]
+# Flags any allocation the DSP makes on the audio thread in `process`.
+# Dev/test only: `cargo test --features rt-paranoid`.
+rt-paranoid = ["truce/rt-paranoid"]
+
+# "7.0" accepts any 7.x release but never 8.0, which would bring
+# breaking changes. Cargo.lock pins the exact version.
+[dependencies]
+truce = { version = "7.0" }
+# Built-in renderer and layout types, for the first, basic editor.
+# They will go when the editor moves to Vizia.
+truce-gui-types = { version = "7.0" }
+truce-gui = { version = "7.0" }
+truce-clap = { version = "7.0", optional = true }
+truce-vst3 = { version = "7.0", optional = true }
+truce-au = { version = "7.0", optional = true }
+
+[dev-dependencies]
+truce-test = { version = "7.0" }
+
+# Used by `cargo truce install --shell` (hot reload). Inherits release
+# so the DSP runs at the same speed as a normal build.
+[profile.shell]
+inherits = "release"

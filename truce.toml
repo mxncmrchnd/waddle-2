@@ -1,0 +1,21 @@
+# Project-level plugin facts. Per-developer settings (signing identities,
+# validator paths) go in .cargo/config.toml, which is not committed.
+
+[vendor]
+name = "Maxence Marchand"
+id = "com.maxencemarchand"
+url = "https://github.com/mxncmrchnd/waddle-2"
+# AU manufacturer code. Same as the JUCE Waddle's PLUGIN_MANUFACTURER_CODE.
+au_manufacturer = "Wadd"
+
+[[plugin]]
+name = "Waddle 2"
+bundle_id = "waddle2"
+crate = "waddle2"
+category = "effect"
+# Plugin code. Differs from the JUCE Waddle's "Wd10", so both can be
+# installed side by side.
+fourcc = "Wd20"
+au_tag = "Effects"
+# Cubase plugin submenu. Volume shapers usually sit under Dynamics.
+vst3_subcategory = "Dynamics"
