@@ -1,0 +1,66 @@
+# Waddle 2
+
+Waddle 2 is a small plugin for sidechaining, made by Maxence Marchand, 2026.
+
+![Version](https://img.shields.io/badge/version-0.1.0-f2d230?style=flat-square&labelColor=13171c)
+![License](https://img.shields.io/badge/license-MIT-f2d230?style=flat-square&labelColor=13171c)
+![Language](https://img.shields.io/badge/language-Rust-f2d230?style=flat-square&labelColor=13171c)
+![Formats](https://img.shields.io/badge/formats-VST3%20%7C%20CLAP%20%7C%20AU-f2d230?style=flat-square&labelColor=13171c)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-f2d230?style=flat-square&labelColor=13171c)
+![Downloads](https://img.shields.io/github/downloads/mxncmrchnd/waddle-2/total?style=flat-square&color=f2d230&labelColor=13171c)
+![Repo Size](https://img.shields.io/github/repo-size/mxncmrchnd/waddle-2?style=flat-square&color=f2d230&labelColor=13171c)
+
+<a href="https://truce.audio/"><img src="https://truce.audio/branding/built-with-truce-dark.svg" alt="Built with Truce" height="42"></a>
+
+> Work in progress: the sound engine is done, the interface is a temporary one.
+
+## Features
+
+**Shape** : the type of envelope (exponential, linear, logarithmic or sine)
+
+**Depth** : how much the volume ducks
+
+**Curve** : how fast the volume gets back to its original level
+
+**Rate** : 1/1, 1/2, 1/4 or 1/8, the frequency of the sidechain (default : 1/4)
+
+**Attack** and **Recovery** : transition between the ends of the envelope. Includes *Shape* and *Time*
+- *Shape* : how steep the attack/recovery is
+- *Time* : how long the attack/recovery is (between 1 and 25% of the envelope)
+
+## Requirements
+
+- 64-bit Windows, macOS (Apple Silicon and Intel), or 64-bit Linux
+- A VST3 or CLAP host, or an AU host on macOS (Logic Pro, GarageBand)
+
+## Build from source
+
+Waddle 2 is built with [Truce](https://github.com/truce-audio/truce). You need:
+
+- [Rust](https://rustup.rs) 1.95 or later
+- Windows: [Visual Studio](https://visualstudio.microsoft.com/) or the [Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools), with "Desktop development with C++"
+- macOS: the Xcode command line tools (`xcode-select --install`)
+- Then the Truce command line tool: `cargo install cargo-truce`
+
+```bash
+git clone https://github.com/mxncmrchnd/waddle-2.git
+cd waddle-2
+cargo truce build          # bundles in target/bundles/
+cargo truce install --vst3 # or --clap, --au; on Windows, from an Administrator prompt
+```
+
+Run the tests with `cargo test`.
+
+## Built with Claude Code
+
+Waddle 2 was developed with [Claude Code](https://claude.com/claude-code), Anthropic's
+AI coding assistant, porting the original [Waddle](https://github.com/mxncmrchnd/waddle)
+from JUCE to Truce.
+
+## License
+
+[MIT](LICENSE) © 2026 Maxence Marchand
+
+`old_src/` holds the original JUCE version, kept as a reference for the port. Its Manrope
+typeface (`old_src/assets/Manrope-Regular.ttf`) is licensed under the
+[SIL Open Font License 1.1](https://openfontlicense.org/).
