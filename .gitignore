@@ -1,0 +1,33 @@
+# Rust / Truce build output (bundles land in target/bundles/, packages in target/dist/)
+/target/
+
+# Local build environment: signing identities, validator paths, SDK paths
+.cargo/config.toml
+
+# Reference JUCE build (old_src/), if built locally
+old_src/build/
+old_src/Builds/
+
+# Archives
+*.zip
+
+# Compiled plugin binaries
+*.vst3
+*.clap
+*.component
+*.dll
+*.so
+*.dylib
+
+# Editors
+.vscode/
+.vs/
+*.code-workspace
+**/*.swp
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+Desktop.ini
