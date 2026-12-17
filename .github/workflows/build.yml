@@ -1,0 +1,211 @@
+# Builds Waddle 2 on Windows, macOS and Linux.
+#
+# - On every push to main / pull request: test and build all platforms.
+# - On a tag "vX.Y.Z": the same, then publish a DRAFT GitHub release with:
+#     * Waddle2-X.Y.Z-VST3.zip             one VST3 bundle with the Windows, macOS
+#                                          (universal) and Linux binaries
+#     * Waddle2-X.Y.Z-CLAP-<platform>.zip  the CLAP plugin, one per platform
+#     * Waddle2-X.Y.Z-macOS-AU.zip         the Audio Unit, for Logic / GarageBand
+#   The tag must match `version` in Cargo.toml, or the run fails.
+#
+# Builds are not code-signed or notarized: macOS bundles get an ad-hoc signature.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to create the release
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          cargo_version=$(grep -m1 -oP '^version = "\K[0-9]+\.[0-9]+\.[0-9]+' Cargo.toml)
+          if [[ -z "$cargo_version" ]]; then
+            echo "::error::Could not read the version from Cargo.toml"; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag_version="${GITHUB_REF#refs/tags/v}"
+            if [[ "$tag_version" != "$cargo_version" ]]; then
+              echo "::error::Tag v$tag_version does not match Cargo.toml version $cargo_version"; exit 1
+            fi
+            echo "version=$cargo_version" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$cargo_version-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+          - name: macos
+            os: macos-latest
+          - name: linux
+            # Older Ubuntu = older glibc = runs on more distros.
+            os: ubuntu-22.04
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # macOS builds both architectures, merged into universal binaries below.
+          targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install Linux dependencies
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev \
+            libgl1-mesa-dev libvulkan-dev \
+            libfontconfig1-dev libfreetype-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+
+      # The cargo-truce version follows the truce version in Cargo.lock, so
+      # the build tool always matches the framework. Already installed (from
+      # the cache) means nothing to do.
+      - name: Install cargo-truce
+        run: |
+          truce_version=$(awk '/^name = "truce"$/ { getline; print $3 }' Cargo.lock | tr -d '"')
+          echo "truce $truce_version"
+          cargo install cargo-truce --version "$truce_version" --locked
+
+      - name: Test
+        run: cargo test
+
+      - name: Build (Windows, Linux)
+        if: matrix.name != 'macos'
+        run: |
+          cargo truce build --clap --vst3
+          mkdir -p out
+          cp -R target/bundles/*.vst3 target/bundles/*.clap out/
+
+      - name: Build (macOS, universal)
+        if: matrix.name == 'macos'
+        run: |
+          cargo truce build --clap --vst3 --au2 \
+            --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+          # Merge each bundle's two binaries (Apple Silicon + Intel) into one,
+          # then re-sign, since changing the binary breaks the signature.
+          shopt -s nullglob
+          arm=target/bundles/aarch64-apple-darwin
+          x86=target/bundles/x86_64-apple-darwin
+          mkdir -p out
+          bundles=("$arm"/*.vst3 "$arm"/*.clap "$arm"/*.component)
+          if (( ${#bundles[@]} != 3 )); then
+            echo "::error::Expected 3 bundles in $arm, found ${#bundles[@]}"; ls -R target/bundles; exit 1
+          fi
+          for bundle in "${bundles[@]}"; do
+            name=$(basename "$bundle")
+            cp -R "$bundle" out/
+            for bin in "$bundle"/Contents/MacOS/*; do
+              exe=$(basename "$bin")
+              lipo -create "$bin" "$x86/$name/Contents/MacOS/$exe" -output "out/$name/Contents/MacOS/$exe"
+              lipo -info "out/$name/Contents/MacOS/$exe"
+            done
+            codesign --force --sign - "out/$name"
+          done
+
+      # tar keeps the executable bits and symlinks of the macOS bundles,
+      # which upload-artifact would otherwise lose.
+      - name: Pack artefacts
+        run: |
+          ls -R out
+          tar -C out -czf waddle2-${{ matrix.name }}.tar.gz .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waddle2-${{ matrix.name }}
+          path: waddle2-${{ matrix.name }}.tar.gz
+          retention-days: 7
+
+  package:
+    needs: [version, build]
+    # Runs on macOS so the merged VST3 bundle can be (ad-hoc) signed after
+    # merging: adding the Windows/Linux binaries afterwards would break the
+    # macOS signature.
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          merge-multiple: true
+
+      - name: Unpack
+        run: |
+          for os in windows macos linux; do
+            mkdir -p "in/$os"
+            tar -xzf "dl/waddle2-$os.tar.gz" -C "in/$os"
+          done
+          find in -maxdepth 4 | sort
+
+      - name: Merge VST3 bundles
+        run: |
+          mkdir -p "out/Waddle 2.vst3"
+          # Each platform's binary lives in its own Contents/ subfolder
+          # (x86_64-win, x86_64-linux, MacOS). macOS goes last so its Info.plist wins.
+          for os in linux windows macos; do
+            cp -R "in/$os/Waddle 2.vst3/." "out/Waddle 2.vst3/"
+          done
+          codesign --force --sign - "out/Waddle 2.vst3"
+          codesign --verify --verbose "out/Waddle 2.vst3"
+          find "out/Waddle 2.vst3" | sort
+
+      - name: Zip release files
+        run: |
+          mkdir -p release
+          ditto -c -k --keepParent "out/Waddle 2.vst3" "release/Waddle2-$VERSION-VST3.zip"
+          ditto -c -k --keepParent "in/macos/Waddle 2.component" "release/Waddle2-$VERSION-macOS-AU.zip"
+          ditto -c -k --keepParent "in/windows/Waddle 2.clap" "release/Waddle2-$VERSION-CLAP-Windows.zip"
+          ditto -c -k --keepParent "in/macos/Waddle 2.clap" "release/Waddle2-$VERSION-CLAP-macOS.zip"
+          ditto -c -k --keepParent "in/linux/Waddle 2.clap" "release/Waddle2-$VERSION-CLAP-Linux.zip"
+          ls -l release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Waddle2-${{ env.VERSION }}
+          path: release/*.zip
+
+      - name: Create draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: release/*.zip
