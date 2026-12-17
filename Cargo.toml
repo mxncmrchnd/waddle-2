@@ -3,9 +3,12 @@ name = "waddle2"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-description = "Waddle 2: a tempo-synced volume shaper."
+description = "Waddle 2: a tempo-synced volume shaper for sidechain-style ducking (VST3, CLAP, AU)."
 repository = "https://github.com/mxncmrchnd/waddle-2"
+readme = "README.md"
 license = "MIT"
+keywords = ["audio-plugin", "sidechain", "vst3", "clap", "audio-unit"]
+categories = ["multimedia::audio"]
 publish = false
 
 [lib]
