@@ -62,12 +62,15 @@ jobs:
           - name: windows
             os: windows-latest
           - name: macos
-            os: macos-latest
+            # A fixed image rather than macos-latest, which moves between images.
+            os: macos-15
           - name: linux
             # Older Ubuntu = older glibc = runs on more distros.
             os: ubuntu-22.04
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    # Fails a hung build. Doesn't count time spent queued for a runner.
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -76,7 +79,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          # macOS builds both architectures, merged into universal binaries below.
+          # macOS builds both architectures, for universal binaries.
           targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Install Linux dependencies
@@ -113,31 +116,29 @@ jobs:
           mkdir -p out
           cp -R target/bundles/*.vst3 target/bundles/*.clap out/
 
+      # `cargo truce build --target` can't build AU for each architecture
+      # (cargo-truce 7.0.2 looks for the AU library in the wrong folder), so
+      # macOS uses `cargo truce package`: it builds universal binaries
+      # (Apple Silicon + Intel) for every format and signs them ad hoc. The
+      # bundles are then taken out of the installer it produces.
       - name: Build (macOS, universal)
         if: matrix.name == 'macos'
         run: |
-          cargo truce build --clap --vst3 --au2 \
-            --target aarch64-apple-darwin --target x86_64-apple-darwin
+          cargo truce package --formats clap,vst3,au2 --no-notarize
 
-          # Merge each bundle's two binaries (Apple Silicon + Intel) into one,
-          # then re-sign, since changing the binary breaks the signature.
-          shopt -s nullglob
-          arm=target/bundles/aarch64-apple-darwin
-          x86=target/bundles/x86_64-apple-darwin
+          pkg=(target/dist/*.pkg)
+          pkgutil --expand-full "${pkg[0]}" expanded
           mkdir -p out
-          bundles=("$arm"/*.vst3 "$arm"/*.clap "$arm"/*.component)
-          if (( ${#bundles[@]} != 3 )); then
-            echo "::error::Expected 3 bundles in $arm, found ${#bundles[@]}"; ls -R target/bundles; exit 1
-          fi
-          for bundle in "${bundles[@]}"; do
-            name=$(basename "$bundle")
-            cp -R "$bundle" out/
-            for bin in "$bundle"/Contents/MacOS/*; do
-              exe=$(basename "$bin")
-              lipo -create "$bin" "$x86/$name/Contents/MacOS/$exe" -output "out/$name/Contents/MacOS/$exe"
-              lipo -info "out/$name/Contents/MacOS/$exe"
-            done
-            codesign --force --sign - "out/$name"
+          for ext in vst3 clap component; do
+            found=$(find expanded -type d -name "Waddle 2.$ext" -prune -print)
+            count=$(printf '%s\n' "$found" | grep -c . || true)
+            if [[ "$count" != 1 ]]; then
+              echo "::error::Expected one Waddle 2.$ext in the installer, found $count"
+              find expanded -maxdepth 6 | sort; exit 1
+            fi
+            cp -R "$found" out/
+            lipo -info "out/Waddle 2.$ext/Contents/MacOS/"*
+            codesign --verify --verbose "out/Waddle 2.$ext"
           done
 
       # tar keeps the executable bits and symlinks of the macOS bundles,
@@ -158,7 +159,8 @@ jobs:
     # Runs on macOS so the merged VST3 bundle can be (ad-hoc) signed after
     # merging: adding the Windows/Linux binaries afterwards would break the
     # macOS signature.
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 20
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
