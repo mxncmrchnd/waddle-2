@@ -4,10 +4,6 @@
 # Local build environment: signing identities, validator paths, SDK paths
 .cargo/config.toml
 
-# Reference JUCE build (old_src/), if built locally
-old_src/build/
-old_src/Builds/
-
 # Archives
 *.zip
 

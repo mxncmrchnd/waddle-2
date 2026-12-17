@@ -61,6 +61,6 @@ from JUCE to Truce.
 
 [MIT](LICENSE) © 2026 Maxence Marchand
 
-`old_src/` holds the original JUCE version, kept as a reference for the port. Its Manrope
-typeface (`old_src/assets/Manrope-Regular.ttf`) is licensed under the
-[SIL Open Font License 1.1](https://openfontlicense.org/).
+The interface uses the Inter typeface by Rasmus Andersson
+([`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)) and, through Truce, Noto Music as a fallback for
+music symbols. Both are licensed under the [SIL Open Font License 1.1](https://openfontlicense.org/).

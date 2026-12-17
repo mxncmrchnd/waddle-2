@@ -1,7 +1,7 @@
 //! Waddle's envelope: the gain curve applied over one cycle.
 //!
-//! Pure functions, with no plugin state, so the audio thread and (later)
-//! the editor's curve display compute exactly the same shape.
+//! Pure functions, with no plugin state, so the audio thread and the
+//! editor's envelope display compute exactly the same shape.
 //!
 //! One cycle, by phase `0..1`:
 //!
@@ -19,7 +19,8 @@
 //! - **Release** opens from 0 to 1 along the chosen shape.
 //! - **Recovery** eases from 1 back to 0.5.
 //!
-//! Ported from the JUCE Waddle (`old_src/src/PluginProcessor.cpp`).
+//! Ported from the original JUCE Waddle
+//! (<https://github.com/mxncmrchnd/waddle>, `src/PluginProcessor.cpp`).
 
 use truce::prelude::*;
 
