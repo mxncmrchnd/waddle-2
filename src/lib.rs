@@ -6,9 +6,9 @@
 //! the audio loop and the editor.
 
 pub mod dsp;
+mod editor;
 
 use truce::prelude::*;
-use truce_gui_types::layout::{GridLayout, dropdown, knob, section};
 
 use dsp::{Envelope, Rate, Shape, cycle_phase};
 
@@ -42,7 +42,7 @@ pub struct Waddle2Params {
     pub recovery_time: FloatParam,
 }
 
-use Waddle2ParamsParamId as P;
+pub(crate) use Waddle2ParamsParamId as P;
 
 impl Waddle2Params {
     /// The envelope settings as they stand.
@@ -140,38 +140,8 @@ impl PluginLogic for Waddle2 {
         ProcessStatus::Normal
     }
 
-    // Basic editor, to try the DSP. To be replaced by a Vizia editor.
     fn editor(params: Arc<Waddle2Params>) -> Box<dyn Editor> {
-        truce_gui::default_editor(
-            params,
-            GridLayout::build(vec![
-                section(
-                    "ENVELOPE",
-                    vec![
-                        knob(P::Depth, "Depth"),
-                        dropdown(P::Rate, "Rate"),
-                        dropdown(P::Shape, "Shape"),
-                        knob(P::Curve, "Curve"),
-                    ],
-                ),
-                section(
-                    "ATTACK",
-                    vec![
-                        knob(P::AttackShape, "Shape"),
-                        knob(P::AttackTime, "Time"),
-                    ],
-                ),
-                section(
-                    "RECOVERY",
-                    vec![
-                        knob(P::RecoveryShape, "Shape"),
-                        knob(P::RecoveryTime, "Time"),
-                    ],
-                ),
-            ])
-            .with_cols(4)
-            .with_title("WADDLE 2"),
-        )
+        editor::create(params)
     }
 }
 

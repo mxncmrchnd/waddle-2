@@ -28,10 +28,12 @@ rt-paranoid = ["truce/rt-paranoid"]
 # breaking changes. Cargo.lock pins the exact version.
 [dependencies]
 truce = { version = "7.0" }
-# Built-in renderer and layout types, for the first, basic editor.
-# They will go when the editor moves to Vizia.
-truce-gui-types = { version = "7.0" }
-truce-gui = { version = "7.0" }
+# Editor: egui through Truce's backend. `egui` must stay on the version
+# truce-egui uses (0.37 for truce 7.0).
+truce-egui = { version = "7.0" }
+egui = "0.37"
+# Noto Music, Truce's fallback font for symbols Inter lacks.
+truce-font = { version = "7.0" }
 truce-clap = { version = "7.0", optional = true }
 truce-vst3 = { version = "7.0", optional = true }
 truce-au = { version = "7.0", optional = true }
