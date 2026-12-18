@@ -32,7 +32,10 @@ rt-paranoid = ["truce/rt-paranoid"]
 [dependencies]
 truce = { version = "7.0" }
 # Editor: egui through Truce's backend. `egui` must stay on the version
-# truce-egui uses (0.37 for truce 7.0).
+# truce-egui uses (0.37 for truce 7.0). The editor code receives egui
+# types from truce-egui, so a different egui version here makes Cargo
+# build both, and the editor stops compiling. To update egui (0.38.1 is
+# out), wait for a truce-egui release on it and bump both together.
 truce-egui = { version = "7.0" }
 egui = "0.37"
 # Noto Music, Truce's fallback font for symbols Inter lacks.

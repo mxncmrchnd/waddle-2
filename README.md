@@ -10,9 +10,9 @@ Waddle 2 is a small plugin for sidechaining, made by Maxence Marchand, 2026.
 ![Downloads](https://img.shields.io/github/downloads/mxncmrchnd/waddle-2/total?style=flat-square&color=f2d230&labelColor=13171c)
 ![Repo Size](https://img.shields.io/github/repo-size/mxncmrchnd/waddle-2?style=flat-square&color=f2d230&labelColor=13171c)
 
-<a href="https://truce.audio/"><img src="https://truce.audio/branding/built-with-truce-dark.svg" alt="Built with Truce" height="42"></a>
+> Work in progress: not released yet.
 
-> Work in progress: the sound engine is done, the interface is a temporary one.
+![Waddle 2](docs/screenshot.png)
 
 ## Features
 
@@ -24,9 +24,11 @@ Waddle 2 is a small plugin for sidechaining, made by Maxence Marchand, 2026.
 
 **Rate** : 1/1, 1/2, 1/4 or 1/8, the frequency of the sidechain (default : 1/4)
 
-**Attack** and **Recovery** : transition between the ends of the envelope. Includes *Shape* and *Time*
-- *Shape* : how steep the attack/recovery is
-- *Time* : how long the attack/recovery is (between 1 and 25% of the envelope)
+**Duration** : how much of the cycle the volume takes to come back, set by dragging the handle on the envelope display. After that, the volume stays at its original level until the next cycle.
+
+**Waveform** : the incoming audio is drawn behind the envelope as the host plays, fading out behind the playhead.
+
+Short fixed fades join each cycle to the next, so the envelope never clicks.
 
 ## Requirements
 
@@ -64,3 +66,5 @@ from JUCE to Truce.
 The interface uses the Inter typeface by Rasmus Andersson
 ([`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)) and, through Truce, Noto Music as a fallback for
 music symbols. Both are licensed under the [SIL Open Font License 1.1](https://openfontlicense.org/).
+
+<a href="https://truce.audio/"><img src="https://truce.audio/branding/built-with-truce-stacked.svg" alt="Built with Truce" height="86"></a>
