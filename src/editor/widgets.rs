@@ -13,6 +13,7 @@ use truce::prelude::*;
 
 use super::theme::{self, Weight};
 use crate::dsp::{self, Envelope, Shape};
+use crate::scope::{BINS, Scope};
 
 // --- Parameters -------------------------------------------------------------
 
@@ -25,6 +26,15 @@ fn set_normalized<P: Params>(state: &PluginContext<P>, id: u32, normalized: f64)
     state.begin_edit(id);
     state.set_param(id, normalized);
     state.end_edit(id);
+}
+
+/// Return parameter `id` to its default, as one gesture. Gives the new
+/// normalized value.
+fn reset_to_default<P: Params>(state: &PluginContext<P>, id: u32) -> Option<f64> {
+    let info = param_info(state, id)?;
+    let default = info.range.normalize(info.default_plain);
+    set_normalized(state, id, default);
+    Some(default)
 }
 
 /// Set a choice parameter to the option at `index`, as one gesture.
@@ -91,32 +101,6 @@ fn rounded_line(ui: &Ui, points: Vec<Pos2>, width: f32, color: Color32) {
     }
 }
 
-// --- Panel ------------------------------------------------------------------
-
-/// Surface fill, 1 px border, radius 8, with its title in the top-left
-/// corner (14 pt bold, uppercase, letter-spaced, muted).
-pub fn panel(ui: &Ui, rect: Rect, title: &str) {
-    let painter = ui.painter();
-    painter.rect_filled(rect, theme::PANEL_RADIUS, theme::SURFACE);
-    painter.rect_stroke(
-        rect.shrink(0.5),
-        theme::PANEL_RADIUS,
-        Stroke::new(1.0, theme::BORDER),
-        egui::StrokeKind::Inside,
-    );
-    if !title.is_empty() {
-        spaced_text(
-            ui,
-            rect.left_top() + vec2(12.0, 6.0 + 9.0),
-            Align2::LEFT_CENTER,
-            &title.to_uppercase(),
-            theme::font(ui.ctx(), 13.0, Weight::Bold),
-            theme::TEXT_MUTED,
-            1.0,
-        );
-    }
-}
-
 // --- Knob -------------------------------------------------------------------
 
 /// 270° arc, with the gap at the bottom.
@@ -175,10 +159,8 @@ pub fn knob<P: Params>(
         ui.memory_mut(|m| m.data.remove_temp::<f32>(drag_id));
     }
     if response.double_clicked()
-        && let Some(info) = param_info(state, id)
+        && let Some(default) = reset_to_default(state, id)
     {
-        let default = info.range.normalize(info.default_plain);
-        set_normalized(state, id, default);
         #[allow(clippy::cast_possible_truncation)] // normalized, in 0..=1
         {
             value = default as f32;
@@ -294,22 +276,23 @@ pub fn segmented<P: Params>(
 
 // --- Shape buttons ----------------------------------------------------------
 
-/// One button per release shape, each drawing its curve. Like Adelie's wave
-/// buttons: selected is an accent fill with a dark line; otherwise a
-/// surface with a muted line, outlined in the accent on hover.
+/// One button per release shape, each drawing its curve, stacked top to
+/// bottom in `rect`. Like Adelie's wave buttons: selected is an accent
+/// fill with a dark line; otherwise a surface with a muted line, outlined
+/// in the accent on hover.
 pub fn shape_buttons<P: Params>(ui: &mut Ui, state: &PluginContext<P>, id: impl Into<u32>, rect: Rect) {
     let id = id.into();
     let selected = index_of(state, id);
     let count = Shape::variant_count();
-    let gap = 8.0;
+    let gap = 6.0;
     #[allow(clippy::cast_precision_loss)]
-    let width = (rect.width() - gap * (count - 1) as f32) / count as f32;
+    let height = (rect.height() - gap * (count - 1) as f32) / count as f32;
 
     for (i, name) in Shape::variant_names().iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
         let button = Rect::from_min_size(
-            rect.min + vec2((width + gap) * i as f32, 0.0),
-            vec2(width, rect.height()),
+            rect.min + vec2(0.0, (height + gap) * i as f32),
+            vec2(rect.width(), height),
         );
         let response = ui
             .interact(button, ui.scope_id().with(("shape", i)), Sense::click())
@@ -359,10 +342,64 @@ pub fn shape_buttons<P: Params>(ui: &mut Ui, state: &PluginContext<P>, id: impl 
 
 // --- Envelope display -------------------------------------------------------
 
+/// Where the curve is drawn inside the display: phase 0 to 1 across,
+/// gain 0 to 1 upwards.
+fn display_area(rect: Rect) -> Rect {
+    rect.shrink2(vec2(2.0, 8.0))
+}
+
+/// The input waveform to draw behind the envelope.
+pub struct Trace<'a> {
+    pub scope: &'a Scope,
+    /// Where the playhead is (or was, when it stopped), `0..1`.
+    pub head: f32,
+    /// Overall opacity, `0..=1`: fades the trace out after a stop.
+    pub opacity: f32,
+}
+
+/// Strongest opacity of the waveform, just behind the playhead.
+const TRACE_ALPHA: f32 = 0.45;
+
+/// The input level across the cycle, mirrored around the middle of
+/// `area`, like an ECG trace: brightest just behind the playhead and
+/// fading with distance behind it, until the playhead comes round again.
+fn draw_trace(ui: &Ui, area: Rect, trace: &Trace) {
+    let mut mesh = egui::Mesh::default();
+    #[allow(clippy::cast_precision_loss)]
+    let width = area.width() / BINS as f32;
+    let middle = area.center().y;
+    for bin in 0..BINS {
+        #[allow(clippy::cast_precision_loss)]
+        let phase = (bin as f32 + 0.5) / BINS as f32;
+        // 0 just behind the playhead, approaching 1 just ahead of it.
+        let age = (trace.head - phase).rem_euclid(1.0);
+        let alpha = (1.0 - age).powf(1.5) * trace.opacity * TRACE_ALPHA;
+        let half = trace.scope.peak(bin).min(1.0) * area.height() * 0.5;
+        if alpha < 0.005 || half < 0.25 {
+            continue;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let left = area.left() + width * bin as f32;
+        mesh.add_colored_rect(
+            Rect::from_min_max(egui::pos2(left, middle - half), egui::pos2(left + width, middle + half)),
+            theme::TEXT_MUTED.gamma_multiply(alpha),
+        );
+    }
+    ui.painter().add(mesh);
+}
+
 /// One cycle of the envelope, with `depth` applied: the curve in the
-/// accent over a faint accent fill fading downwards. `playhead`, when the
-/// host plays, marks where in the cycle the audio is.
-pub fn envelope_display(ui: &Ui, rect: Rect, envelope: &Envelope, depth: f32, playhead: Option<f32>) {
+/// accent over a faint accent fill fading downwards, above the input
+/// `trace` if there is one. `playhead`, when the host plays, marks where
+/// in the cycle the audio is.
+pub fn envelope_display(
+    ui: &Ui,
+    rect: Rect,
+    envelope: &Envelope,
+    depth: f32,
+    playhead: Option<f32>,
+    trace: Option<&Trace>,
+) {
     let painter = ui.painter();
     painter.rect_filled(rect, theme::DISPLAY_RADIUS, theme::BG);
     painter.rect_stroke(
@@ -372,7 +409,11 @@ pub fn envelope_display(ui: &Ui, rect: Rect, envelope: &Envelope, depth: f32, pl
         egui::StrokeKind::Inside,
     );
 
-    let area = rect.shrink2(vec2(2.0, 8.0));
+    let area = display_area(rect);
+    if let Some(trace) = trace {
+        draw_trace(ui, area, trace);
+    }
+    let painter = ui.painter();
     let steps = area.width().max(2.0).round();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hundred pixels
     let steps_n = steps as usize;
@@ -411,6 +452,85 @@ pub fn envelope_display(ui: &Ui, rect: Rect, envelope: &Envelope, depth: f32, pl
         painter.line_segment(
             [egui::pos2(x, rect.top() + 1.0), egui::pos2(x, rect.bottom() - 1.0)],
             Stroke::new(1.0, theme::TEXT_MUTED.gamma_multiply(0.6)),
+        );
+    }
+}
+
+/// Half the width of the strip that grabs the Duration handle.
+const HANDLE_GRAB: f32 = 6.0;
+
+/// The Duration handle on the envelope display drawn in `rect`: a dot on
+/// the curve where the release ends, over a dashed guide line. Drag it
+/// sideways to set where the release ends; double-click for the default.
+pub fn duration_handle<P: Params>(
+    ui: &mut Ui,
+    state: &PluginContext<P>,
+    id: impl Into<u32>,
+    rect: Rect,
+    envelope: &Envelope,
+) {
+    let id = id.into();
+    let area = display_area(rect);
+    let x = area.left() + envelope.release_end() * area.width();
+    let grab = Rect::from_x_y_ranges(x - HANDLE_GRAB..=x + HANDLE_GRAB, rect.y_range());
+    let response = ui
+        .interact(grab, ui.scope_id().with(("duration-handle", id)), Sense::click_and_drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+
+    if response.drag_started() {
+        state.begin_edit(id);
+    }
+    if response.dragged()
+        && let Some(pointer) = response.interact_pointer_pos()
+        && let Some(info) = param_info(state, id)
+    {
+        let phase = (pointer.x - area.left()) / area.width();
+        let duration = Envelope::duration_ending_at(phase);
+        let normalized = info.range.normalize(f64::from(duration)).clamp(0.0, 1.0);
+        state.set_param(id, normalized);
+    }
+    if response.drag_stopped() {
+        state.end_edit(id);
+    }
+    if response.double_clicked() {
+        reset_to_default(state, id);
+    }
+
+    // Drawn where the parameter stands now, which may have just changed.
+    let end = Envelope {
+        duration: state.get_param_plain(id),
+        ..*envelope
+    }
+    .release_end();
+    let x = area.left() + end * area.width();
+    let active = response.hovered() || response.dragged();
+    let color = if active { theme::ACCENT } else { theme::TEXT_MUTED };
+    let painter = ui.painter();
+
+    painter.add(EguiShape::dashed_line(
+        &[egui::pos2(x, area.top()), egui::pos2(x, rect.bottom() - 1.0)],
+        Stroke::new(1.0, color.gamma_multiply(0.6)),
+        3.0,
+        3.0,
+    ));
+    // The release always ends fully open, at the top of the area.
+    let dot = egui::pos2(x, area.top());
+    painter.circle_filled(dot, 4.0, if active { theme::ACCENT } else { theme::BG });
+    painter.circle_stroke(dot, 4.0, Stroke::new(1.5, theme::ACCENT));
+
+    if active {
+        // The value beside the dot, on whichever side has room.
+        let (anchor, offset) = if x > area.center().x {
+            (Align2::RIGHT_CENTER, -10.0)
+        } else {
+            (Align2::LEFT_CENTER, 10.0)
+        };
+        painter.text(
+            egui::pos2(x + offset, area.top() + 12.0),
+            anchor,
+            state.format_param(id),
+            theme::font(ui.ctx(), 12.0, Weight::Regular),
+            theme::TEXT,
         );
     }
 }

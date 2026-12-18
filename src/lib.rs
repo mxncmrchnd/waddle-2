@@ -7,10 +7,12 @@
 
 pub mod dsp;
 mod editor;
+pub mod scope;
 
 use truce::prelude::*;
 
 use dsp::{Envelope, Rate, Shape, cycle_phase};
+use scope::{Scope, ScopeWriter};
 
 // Parameter ids are hashes of the field names: renaming a field breaks
 // saved automation and sessions, so field names are fixed from here on.
@@ -29,17 +31,15 @@ pub struct Waddle2Params {
     #[param(name = "Curve", range = "linear(0, 1)", default = 0.5)]
     pub curve: FloatParam,
 
-    #[param(name = "Attack Shape", range = "linear(0, 1)", default = 0.3)]
-    pub attack_shape: FloatParam,
+    /// Release length, as a share of the room between the fixed attack
+    /// and recovery (see [`Envelope::duration`]).
+    #[param(name = "Duration", range = "linear(0.05, 1)", unit = "%", default = 1.0)]
+    pub duration: FloatParam,
 
-    #[param(name = "Attack Time", range = "linear(0.01, 0.25)", unit = "%", default = 0.05)]
-    pub attack_time: FloatParam,
-
-    #[param(name = "Recovery Shape", range = "linear(0, 1)", default = 0.3)]
-    pub recovery_shape: FloatParam,
-
-    #[param(name = "Recovery Time", range = "linear(0.01, 0.25)", unit = "%", default = 0.05)]
-    pub recovery_time: FloatParam,
+    /// Input level across the cycle, for the editor's waveform. Not a
+    /// parameter: shared with the editor through `Arc<Waddle2Params>`.
+    #[skip]
+    pub scope: Scope,
 }
 
 pub(crate) use Waddle2ParamsParamId as P;
@@ -50,10 +50,7 @@ impl Waddle2Params {
         Envelope {
             shape: self.shape.value(),
             curve: self.curve.read(),
-            attack_shape: self.attack_shape.read(),
-            recovery_shape: self.recovery_shape.read(),
-            attack_time: self.attack_time.read(),
-            recovery_time: self.recovery_time.read(),
+            duration: self.duration.read(),
         }
     }
 }
@@ -70,6 +67,8 @@ pub struct Waddle2 {
     gain: f32,
     /// Fraction of the distance to the target gain covered per sample.
     smoothing: f32,
+    /// Feeds the editor's waveform.
+    scope: ScopeWriter,
 }
 
 impl Default for Waddle2 {
@@ -79,6 +78,7 @@ impl Default for Waddle2 {
             sample_rate,
             gain: 1.0,
             smoothing: smoothing_per_sample(sample_rate),
+            scope: ScopeWriter::default(),
         }
     }
 }
@@ -100,6 +100,7 @@ impl PluginLogic for Waddle2 {
         state.sample_rate = config.sample_rate;
         state.smoothing = smoothing_per_sample(config.sample_rate);
         state.gain = 1.0;
+        state.scope.stop();
     }
 
     #[allow(clippy::cast_precision_loss)] // sample index within one block
@@ -120,22 +121,33 @@ impl PluginLogic for Waddle2 {
         let envelope = params.envelope();
         let depth = params.depth.read();
 
+        if !synced {
+            state.scope.stop();
+        }
+
         let mut gain = state.gain;
         for i in 0..buffer.num_samples() {
-            let target = if synced {
+            let phase = if synced {
                 let beats = transport.position_beats + i as f64 * beats_per_sample;
-                envelope.gain(cycle_phase(beats, beats_per_cycle), depth)
+                Some(cycle_phase(beats, beats_per_cycle))
             } else {
-                1.0
+                None
             };
+            let target = phase.map_or(1.0, |p| envelope.gain(p, depth));
             gain += (target - gain) * state.smoothing;
 
+            let mut level = 0.0_f32;
             for ch in 0..buffer.channels() {
                 let (inp, out) = buffer.io(ch);
+                level = level.max(inp[i].abs());
                 out[i] = inp[i] * gain;
+            }
+            if let Some(p) = phase {
+                state.scope.push(&params.scope, p, level);
             }
         }
         state.gain = gain;
+        state.scope.flush(&params.scope);
 
         ProcessStatus::Normal
     }

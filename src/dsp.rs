@@ -6,18 +6,24 @@
 //! One cycle, by phase `0..1`:
 //!
 //! ```text
-//!  1.0 |                      _____
-//!      |                   _/      \_
-//!  0.5 |_                _/          \_   <- starts and ends at 0.5,
-//!      | \_           __/                 so cycles join without a step
-//!  0.0 |   \_________/
-//!      +---------------------------------
-//!       attack     release      recovery
+//!  1.0 |              ________________
+//!      |            _/                \_
+//!  0.5 |_         _/                    \_   <- starts and ends at 0.5,
+//!      | \_     _/                           so cycles join without a step
+//!  0.0 |   \___/
+//!      +----------------------------------
+//!       attack release   hold     recovery
 //! ```
 //!
 //! - **Attack** dips from 0.5 to fully closed (0).
-//! - **Release** opens from 0 to 1 along the chosen shape.
+//! - **Release** opens from 0 to 1 along the chosen shape. Its length
+//!   is the Duration parameter.
+//! - **Hold** stays fully open until the recovery. At full Duration
+//!   there is no hold.
 //! - **Recovery** eases from 1 back to 0.5.
+//!
+//! Attack and recovery are fixed: they only exist to join cycles without
+//! a click.
 //!
 //! Ported from the original JUCE Waddle
 //! (<https://github.com/mxncmrchnd/waddle>, `src/PluginProcessor.cpp`).
@@ -107,51 +113,60 @@ fn ease_in(t: f32, amount: f32) -> f32 {
     (logistic((t - 1.0) * 0.5 * sharpness) - lo) / (0.5 - lo)
 }
 
+/// Attack length, as a fraction of the cycle.
+pub const ATTACK: f32 = 0.05;
+/// Recovery length, as a fraction of the cycle.
+pub const RECOVERY: f32 = 0.05;
+/// Softness of the attack dip and the recovery, `0..=1`.
+const EDGE_SOFTNESS: f32 = 0.3;
+/// Room between the attack and the recovery: the release at full Duration.
+const RELEASE_ROOM: f32 = 1.0 - ATTACK - RECOVERY;
+
 /// Everything that sets the envelope's shape, read from the parameters.
 #[derive(Clone, Copy)]
 pub struct Envelope {
     pub shape: Shape,
     /// Bend of the release shape, `0..=1`.
     pub curve: f32,
-    /// Softness of the attack dip, `0..=1`.
-    pub attack_shape: f32,
-    /// Softness of the recovery, `0..=1`.
-    pub recovery_shape: f32,
-    /// Attack length, as a fraction of the cycle.
-    pub attack_time: f32,
-    /// Recovery length, as a fraction of the cycle.
-    pub recovery_time: f32,
+    /// Release length, as a share of the room between attack and
+    /// recovery: 1 releases until the recovery, 0.5 halfway there.
+    pub duration: f32,
 }
 
-/// The release segment never gets shorter than this fraction of the cycle.
-const MIN_RELEASE: f32 = 0.01;
-
 impl Envelope {
+    /// Phase (`0..1` through the cycle) where the release ends and the
+    /// hold starts.
+    #[must_use]
+    pub fn release_end(&self) -> f32 {
+        ATTACK + self.duration * RELEASE_ROOM
+    }
+
+    /// The duration that makes the release end at `phase`: the inverse
+    /// of [`release_end`](Self::release_end), for dragging it. Not
+    /// clamped to the parameter's range.
+    #[must_use]
+    pub fn duration_ending_at(phase: f32) -> f32 {
+        (phase - ATTACK) / RELEASE_ROOM
+    }
+
     /// How open the gate is at `phase` (`0..1` through the cycle):
     /// 0 is fully closed, 1 fully open.
     #[must_use]
     pub fn openness(&self, phase: f32) -> f32 {
-        let mut attack = self.attack_time;
-        let mut recovery = self.recovery_time;
-        let mut release = 1.0 - attack - recovery;
-        // Defensive: if attack and recovery fill the cycle, scale them
-        // down so the release keeps a usable width.
-        if release < MIN_RELEASE {
-            let scale = (1.0 - MIN_RELEASE) / (attack + recovery);
-            attack *= scale;
-            recovery *= scale;
-            release = MIN_RELEASE;
-        }
-
-        if phase < attack {
-            let t = phase / attack;
-            0.5 * (1.0 - ease_out(t, self.attack_shape))
-        } else if phase < attack + release {
-            let t = (phase - attack) / release;
+        let release_end = self.release_end();
+        if phase < ATTACK {
+            let t = phase / ATTACK;
+            0.5 * (1.0 - ease_out(t, EDGE_SOFTNESS))
+        } else if phase < release_end {
+            // The parameter keeps the release above 4 % of the cycle; the
+            // floor only guards against dividing by zero.
+            let t = (phase - ATTACK) / (release_end - ATTACK).max(1e-4);
             shape_gain(t, self.curve, self.shape)
+        } else if phase < 1.0 - RECOVERY {
+            1.0
         } else {
-            let t = (phase - attack - release) / recovery;
-            1.0 - 0.5 * ease_in(t, self.recovery_shape)
+            let t = (phase - (1.0 - RECOVERY)) / RECOVERY;
+            1.0 - 0.5 * ease_in(t, EDGE_SOFTNESS)
         }
     }
 
@@ -188,10 +203,7 @@ mod tests {
         Envelope {
             shape,
             curve: 0.5,
-            attack_shape: 0.3,
-            recovery_shape: 0.3,
-            attack_time: 0.05,
-            recovery_time: 0.05,
+            duration: 1.0,
         }
     }
 
@@ -235,11 +247,37 @@ mod tests {
     #[test]
     fn openness_stays_in_range() {
         for shape in SHAPES {
-            let env = envelope(shape);
-            for i in 0..1000 {
-                let o = env.openness(i as f32 / 1000.0);
-                assert!((-EPS..=1.0 + EPS).contains(&o), "{o} at {i}");
+            for duration in [0.05, 0.5, 1.0] {
+                let env = Envelope { duration, ..envelope(shape) };
+                for i in 0..1000 {
+                    let o = env.openness(i as f32 / 1000.0);
+                    assert!((-EPS..=1.0 + EPS).contains(&o), "{o} at {i}");
+                }
             }
+        }
+    }
+
+    #[test]
+    fn shorter_duration_holds_open_until_recovery() {
+        for shape in SHAPES {
+            let env = Envelope { duration: 0.5, ..envelope(shape) };
+            // Release ends halfway between attack and recovery...
+            assert!((env.release_end() - 0.5).abs() < EPS);
+            assert!((env.openness(0.5) - 1.0).abs() < EPS);
+            // ...then the gate stays open until the recovery starts.
+            assert!((env.openness(0.7) - 1.0).abs() < EPS);
+            assert!((env.openness(1.0 - RECOVERY) - 1.0).abs() < EPS);
+            // Cycles still join at half open.
+            assert!((env.openness(0.0) - 0.5).abs() < EPS);
+            assert!((env.openness(1.0 - 1e-6) - 0.5).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn duration_ending_at_inverts_release_end() {
+        for duration in [0.05, 0.3, 1.0] {
+            let env = Envelope { duration, ..envelope(Shape::Linear) };
+            assert!((Envelope::duration_ending_at(env.release_end()) - duration).abs() < EPS);
         }
     }
 

@@ -37,6 +37,9 @@ truce-egui = { version = "7.0" }
 egui = "0.37"
 # Noto Music, Truce's fallback font for symbols Inter lacks.
 truce-font = { version = "7.0" }
+# Decodes the header logo. Already in the tree through Truce's
+# dependencies, so it adds no new crate.
+png = "0.18"
 truce-clap = { version = "7.0", optional = true }
 truce-vst3 = { version = "7.0", optional = true }
 truce-au = { version = "7.0", optional = true }

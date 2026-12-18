@@ -34,11 +34,8 @@ pub const HEADER_TEXT: Color32 = Color32::from_rgb(0xee, 0xf1, 0xf4);
 
 /// Every knob is drawn at this size.
 pub const KNOB_SIZE: f32 = 48.0;
-pub const PANEL_RADIUS: f32 = 8.0;
 pub const DISPLAY_RADIUS: f32 = 4.0;
 pub const BUTTON_RADIUS: f32 = 6.0;
-/// Space a panel's title takes, from the top of the panel.
-pub const PANEL_TITLE_HEIGHT: f32 = 28.0;
 
 // --- Fonts ------------------------------------------------------------------
 
@@ -120,6 +117,40 @@ pub fn install_fonts(ctx: &egui::Context) {
     // Redo this pass with all three weights, so not even the first frame
     // shows the Regular fallback.
     ctx.request_discard("waddle2: fonts installed");
+}
+
+// --- Logo -------------------------------------------------------------------
+
+/// The penguin logo, white on transparent (rackhopper's, downsized to
+/// 144 px so it stays sharp at 36 pt up to 4x scaling).
+const LOGO_PNG: &[u8] = include_bytes!("../../assets/images/logo.png");
+
+/// The logo as a texture, decoded and uploaded once per egui context.
+/// `None` if the PNG can't be decoded, so the header just goes without.
+pub fn logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique("waddle2-logo");
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(texture);
+    }
+    let image = decode_png(LOGO_PNG)?;
+    let texture = ctx.load_texture("waddle2-logo", image, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    Some(texture)
+}
+
+/// Decode an 8-bit RGBA PNG (what `assets/images/` holds) into an egui
+/// image. Other pixel formats give `None`.
+fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    if info.color_type != png::ColorType::Rgba {
+        return None;
+    }
+    let size = [info.width as usize, info.height as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, &buf[..info.buffer_size()]))
 }
 
 // --- egui visuals -----------------------------------------------------------

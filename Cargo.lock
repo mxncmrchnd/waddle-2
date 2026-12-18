@@ -1957,6 +1957,7 @@ name = "waddle2"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "png",
  "truce",
  "truce-au",
  "truce-clap",
