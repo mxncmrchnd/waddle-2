@@ -1,0 +1,71 @@
+name: Bug report
+description: Something doesn't work, sounds wrong or looks wrong
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw or heard, and what you expected instead. Screenshots and audio clips help.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the settings (Shape, Depth, Curve, Rate, Duration) and the project tempo if they matter.
+      placeholder: |
+        1. Load Waddle 2 on a track
+        2. Set Rate to 1/8
+        3. Press play
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Waddle 2 version
+      description: The release version, or the commit if you built it yourself.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: format
+    attributes:
+      label: Plugin format
+      multiple: true
+      options:
+        - VST3
+        - CLAP
+        - AU
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: host
+    attributes:
+      label: DAW and version
+      placeholder: "FL Studio 2026.2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: OS version, graphics card (for display problems), sample rate and buffer size (for audio problems), crash logs.

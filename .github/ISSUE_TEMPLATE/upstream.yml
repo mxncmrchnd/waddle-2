@@ -1,0 +1,39 @@
+name: Upstream issue
+description: Track a problem that has to be fixed in a dependency (Truce, egui...)
+title: "[Upstream]: "
+labels: ["upstream"]
+body:
+  - type: textarea
+    id: effect
+    attributes:
+      label: Effect on Waddle 2
+      description: What users or the build run into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: cause
+    attributes:
+      label: Cause
+      description: Which dependency and version, and why it can't be fixed here.
+    validations:
+      required: true
+
+  - type: input
+    id: link
+    attributes:
+      label: Upstream issue or release to watch
+      placeholder: "https://github.com/truce-audio/truce/issues/..."
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround
+
+  - type: textarea
+    id: done
+    attributes:
+      label: What to do once it's fixed
+      description: The changes to make here before closing this issue.
+    validations:
+      required: true
