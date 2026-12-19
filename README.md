@@ -10,8 +10,6 @@ Waddle 2 is a small plugin for sidechaining, made by Maxence Marchand, 2026.
 ![Downloads](https://img.shields.io/github/downloads/mxncmrchnd/waddle-2/total?style=flat-square&color=f2d230&labelColor=13171c)
 ![Repo Size](https://img.shields.io/github/repo-size/mxncmrchnd/waddle-2?style=flat-square&color=f2d230&labelColor=13171c)
 
-> Work in progress: not released yet.
-
 ![Waddle 2](docs/screenshot.png)
 
 ## Features
@@ -32,8 +30,34 @@ Short fixed fades join each cycle to the next, so the envelope never clicks.
 
 ## Requirements
 
-- 64-bit Windows, macOS (Apple Silicon and Intel), or 64-bit Linux
+- 64-bit Windows, macOS (Apple Silicon and Intel), or 64-bit Linux (glibc 2.35 or later, as in Ubuntu 22.04)
 - A VST3 or CLAP host, or an AU host on macOS (Logic Pro, GarageBand)
+
+## Installation
+
+Download the zip for your plugin format from the [releases page](https://github.com/mxncmrchnd/waddle-2/releases),
+unzip it, and move the plugin to the matching folder:
+
+| Format | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| VST3 | `C:\Program Files\Common Files\VST3` | `~/Library/Audio/Plug-Ins/VST3` | `~/.vst3` |
+| CLAP | `C:\Program Files\Common Files\CLAP` | `~/Library/Audio/Plug-Ins/CLAP` | `~/.clap` |
+| AU | | `~/Library/Audio/Plug-Ins/Components` | |
+
+The VST3 zip works on all three systems. CLAP has one zip per system.
+
+Then rescan your plugins in your DAW.
+
+### macOS: if the plugin is blocked
+
+The plugin isn't notarized by Apple, so macOS may refuse to open it. To allow it, run the line
+for your format in the Terminal, then rescan:
+
+```bash
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Waddle 2.vst3"
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/"Waddle 2.clap"
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Waddle 2.component"
+```
 
 ## Build from source
 
